@@ -1,0 +1,16 @@
+# Email server configuration
+ICLOUD_EMAIL = "your-email@icloud.com"
+ICLOUD_APP_PASSWORD = "your-app-specific-password"
+SMTP_SERVER = "smtp.mail.me.com"
+SMTP_PORT = 587
+
+# Calendar file and timezone configuration
+ICS_FILENAME = "your-calendar.ics"
+LOCAL_TIMEZONE = "Asia/Shanghai"  # Change to your timezone, e.g., "America/New_York"
+
+# Instructions:
+# 1. Copy this file to config.py
+# 2. Replace "your-email@icloud.com" with your actual iCloud email
+# 3. Replace "your-app-specific-password" with your iCloud app-specific password
+# 4. Replace "your-calendar.ics" with your actual calendar file name
+# 5. Update LOCAL_TIMEZONE if needed
