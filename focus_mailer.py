@@ -8,13 +8,13 @@ import pytz # python timezone
 import time
 
 # Email server configuration
-ICLOUD_EMAIL = "harry582014811@icloud.com"
-ICLOUD_APP_PASSWORD = "nytf-rmoz-afoy-wsqx"
+ICLOUD_EMAIL = "_______"
+ICLOUD_APP_PASSWORD = "________"
 SMTP_SERVER = "smtp.mail.me.com"
 SMTP_PORT = 587
 
 # calendar file and timezone configuration
-ICS_FILENAME = "2025FA.ics"
+ICS_FILENAME = "____.ics"
 LOCAL_TIMEZONE = "Asia/Shanghai"
 
 def send_icloud_email(subject, body):
