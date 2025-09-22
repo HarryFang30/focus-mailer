@@ -8,13 +8,13 @@ import pytz # python timezone
 import time
 
 # Email server configuration
-ICLOUD_EMAIL = "your-email@icloud.com"
-ICLOUD_APP_PASSWORD = "your-app-specific-password"
+ICLOUD_EMAIL = "harry582014811@icloud.com"
+ICLOUD_APP_PASSWORD = "nytf-rmoz-afoy-wsqx"
 SMTP_SERVER = "smtp.mail.me.com"
 SMTP_PORT = 587
 
 # calendar file and timezone configuration
-ICS_FILENAME = "your-calendar.ics"
+ICS_FILENAME = "2025FA.ics"
 LOCAL_TIMEZONE = "Asia/Shanghai"
 
 def send_icloud_email(subject, body):
@@ -58,7 +58,7 @@ def load_all_events_from_ics(filename, local_tz_str):
     except FileNotFoundError:
         print(f"Error: No Calendar file '{filename}")
         return []
-
+    
     for component in cal.walk():
         if component.name == "VEVENT":
             summary = component.get('summary')
@@ -69,7 +69,7 @@ def load_all_events_from_ics(filename, local_tz_str):
                 dtstart = dtstart.astimezone(local_tz)
             if isinstance(dtend, dt.datetime):
                 dtend = dtend.astimezone(local_tz)
-
+            
             events.append({
                 "summary": str(summary),
                 "start": dtstart,
@@ -82,18 +82,20 @@ def load_all_events_from_ics(filename, local_tz_str):
 def main():
     print("--Script Starts--")
 
-    all_events = load_all_events_from_ics(ICS_FILENAME, LOCAL_TIMEZONE)
+    all_events = load_all_events_from_ics(ICS_FILENAME, LOCAL_TIMEZONE) # 数据结构为以字典为元素的链表
     if not all_events:
         print("No events loaded, Exit!")
         return
-
-    sent_notifications = set() #创建一个名为 sent_notifications 的空集合
+    
+    # 使用更复杂的数据结构来跟踪已发送的通知
+    # 格式: {event_key: {"start_sent": bool, "end_sent": bool, "date": str}}
+    sent_notifications = {} #创建一个名为 sent_notifications 的空字典,嵌套字典
     print("\n---Start Monitoring Events Every one minute---")
     local_tz = pytz.timezone(LOCAL_TIMEZONE)
     last_cleanup_time = dt.datetime.now(local_tz)
     try:
         while True:
-
+            
             now = dt.datetime.now(local_tz)
             current_minute = now.strftime('%Y-%m-%d %H:%M')
 
@@ -106,42 +108,86 @@ def main():
             # Clean_up Mechanism Every Day
             if (now - last_cleanup_time).total_seconds() >= 86400:
                 print(f"\n--- Every Day Clean, Current Time:{now.strftime('%Y-%m-%d %H:%M')}---")
-
-                recent_notifications = set()
-                for key in sent_notifications:
+                today = now.date()
+                new_notifications = {}
+                for key, value in sent_notifications.items():
                     try:
-                        timestamp_str = key[-16:] #从记录字符串的末尾提取出16个字符，正好就是 YYYY-MM-DD HH:MM 格式的时间字符串
-                        event_time = dt.datetime.strptime(timestamp_str, '%Y-%m-%d %H:%M').replace(tzinfo=local_tz)
-                        if (now - event_time).total_seconds() <= 86400:
-                            recent_notifications.add(key)
-                    except (ValueError, IndexError):
-                        recent_notifications.add(key)
-
-                print(f"Cleaning Finished. Old {len(sent_notifications)}, # after clean:{len(recent_notifications)}")
-                sent_notifications = recent_notifications
+                        event_date = dt.datetime.strptime(value["date"], '%Y-%m-%d').date()
+                        if event_date == today:
+                            new_notifications[key] = value
+                    except (ValueError, IndexError) as e:
+                        print(f"Error parsing date for key {key}: {e}")
+                        continue
+                
+                print(f"Cleaning Finished. Old {len(sent_notifications)}, # after clean:{len(new_notifications)}")
+                sent_notifications = new_notifications
                 last_cleanup_time = now
-
+            
             for event in all_events:
-                event_start_minute = event['start'].strftime('%Y-%m-%d %H:%M')
-                event_end_minute = event['end'].strftime('%Y-%m-%d %H:%M')
+                event_start = event['start']
+                event_end = event['end']
                 event_summary = event['summary']
 
-                start_key = f"{event_summary}-start-{event_start_minute}"
-                if current_minute == event_start_minute and start_key not in sent_notifications:
-                    print(f"Event starts Detected: {event_summary}")
-                    subject = "Focus Starts" # Key Subject!!!
-                    body = f"Focus Time Starts. \n\nEvent: {event_summary}\nStarts at: {event_start_minute}" # Key Messages!!!
-                    send_icloud_email(subject,body)
-                    sent_notifications.add(start_key)
+                if event_start.date() != now.date():
+                    continue # continue会直接跳过这一个循环
 
-                end_key = f"{event_summary}-end-{event_end_minute}"
-                if current_minute == event_end_minute and end_key not in sent_notifications:
-                    print(f"\nEvent Ends: {event_summary}")
-                    subject = "Focus Ends"
-                    body = f"Focus Time Ends. \n\nEvent: {event_summary}\nEnds at: {event_end_minute}"
-                    send_icloud_email(subject, body)
-                    sent_notifications.add(end_key)
+                event_date_str = event_start.strftime('%Y-%m-%d')
+                event_key = f"{event_summary}-{event_date_str}-{event_start.strftime('%H:%M')}"
 
+                if event_key not in sent_notifications:
+                    sent_notifications[event_key] = {
+                        "start_sent": False,
+                        "end_sent": False,
+                        "date": event_date_str
+                    }
+
+                # 上课时间内打开电脑
+                if event_start <= now <= event_end:
+                    if not sent_notifications[event_key]["start_sent"]:
+                        print(f"\n[IN CLASS] Detected ongoing event: {event_summary}")
+
+                        subject = "Focus Starts"
+                        body = (f"Focus Time Starts.\n\n"
+                               f"Event: {event_summary}\n"
+                               f"Starts at: {event_start.strftime('%Y-%m-%d %H:%M')}\n"
+                               f"Ends at: {event_end.strftime('%Y-%m-%d %H:%M')}")
+                        
+                        send_icloud_email(subject, body)
+                        sent_notifications[event_key]["start_sent"] = True
+                
+                # 事件结束
+                if now > event_end:
+                    if sent_notifications[event_key]["start_sent"] and not sent_notifications[event_key]["end_sent"]:
+                        print(f"\n[LATE END] Event already ended, sending end notification: {event_summary}")
+                        
+                        subject = "Focus Ends"
+                        body = (f"Focus Time Ends.\n\n"
+                               f"Event: {event_summary}\n"
+                               f"Ended at: {event_end.strftime('%Y-%m-%d %H:%M')}")
+                        
+                        send_icloud_email(subject, body)
+                        sent_notifications[event_key]["end_sent"] = True   
+                
+                    #如果一直没打开电脑
+                    elif not sent_notifications[event_key]["start_sent"]:
+                        sent_notifications[event_key]["start_sent"] = True
+                        sent_notifications[event_key]["end_sent"] = True
+                
+                # 正好在结束时间 - 实时发送结束提醒
+                else:
+                    event_end_minute = event_end.strftime('%Y-%m-%d %H:%M')
+                    current_minute = now.strftime('%Y-%m-%d %H:%M')
+                    
+                    if current_minute == event_end_minute and not sent_notifications[event_key]["end_sent"]:
+                        print(f"\n[CLASS END] Event ending now: {event_summary}")
+                        subject = "Focus Ends"
+                        body = (f"Focus Time Ends.\n\n"
+                               f"Event: {event_summary}\n"
+                               f"Ended at: {event_end.strftime('%Y-%m-%d %H:%M')}")
+                        
+                        send_icloud_email(subject, body)
+                        sent_notifications[event_key]["end_sent"] = True
+                
             time.sleep(60)
     except KeyboardInterrupt:
         print("\n\nStop Manually!")
@@ -150,3 +196,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
