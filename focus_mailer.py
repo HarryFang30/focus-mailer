@@ -8,13 +8,13 @@ import pytz # python timezone
 import time
 
 # Email server configuration
-ICLOUD_EMAIL = "_______"
-ICLOUD_APP_PASSWORD = "________"
+ICLOUD_EMAIL = "xxx@icloud.com"
+ICLOUD_APP_PASSWORD = "xxx"
 SMTP_SERVER = "smtp.mail.me.com"
 SMTP_PORT = 587
 
 # calendar file and timezone configuration
-ICS_FILENAME = "____.ics"
+ICS_FILENAME = "xxx.ics"
 LOCAL_TIMEZONE = "Asia/Shanghai"
 
 def send_icloud_email(subject, body):
@@ -48,39 +48,103 @@ def send_icloud_email(subject, body):
         print(f"Unknown error raised!")
 
 def load_all_events_from_ics(filename, local_tz_str):
-    """loal events from .ics file"""
+    """Load events from .ics file and expand recurring events"""
     print(f"Load events from .ics")
     local_tz = pytz.timezone(local_tz_str)
     events = []
+
     try:
-        with open(filename, 'rb') as f: #确保在代码块执行完毕后，文件会被自动关闭，即使在处理文件时发生了错误。这可以防止文件资源泄漏。
+        with open(filename, 'rb') as f:
             cal = Calendar.from_ical(f.read())
     except FileNotFoundError:
         print(f"Error: No Calendar file '{filename}")
         return []
-    
+
+    # 设置展开时间范围：整个学期 (2025年9月-12月)
+    now = dt.datetime.now(local_tz)
+    start_range = dt.date(2025, 9, 1)  # 学期开始
+    end_range = dt.date(2025, 12, 31)  # 学期结束
+
     for component in cal.walk():
         if component.name == "VEVENT":
             summary = component.get('summary')
             dtstart = component.get('dtstart').dt
             dtend = component.get('dtend').dt
+            rrule = component.get('rrule')
 
-            if isinstance(dtstart, dt.datetime): #检查dtstart是不是dt.datetime的一个实例
-                dtstart = dtstart.astimezone(local_tz)
+            # 处理时区转换
+            if isinstance(dtstart, dt.datetime):
+                if dtstart.tzinfo is None:
+                    dtstart = local_tz.localize(dtstart)
+                else:
+                    dtstart = dtstart.astimezone(local_tz)
             if isinstance(dtend, dt.datetime):
-                dtend = dtend.astimezone(local_tz)
-            
-            events.append({
-                "summary": str(summary),
-                "start": dtstart,
-                "end": dtend
-            })
+                if dtend.tzinfo is None:
+                    dtend = local_tz.localize(dtend)
+                else:
+                    dtend = dtend.astimezone(local_tz)
 
-    print(f"Successfully loaded {len(events)} events")
+            # 如果没有RRULE，直接添加事件
+            if not rrule:
+                events.append({
+                    "summary": str(summary),
+                    "start": dtstart,
+                    "end": dtend
+                })
+            else:
+                # 处理重复事件
+                try:
+                    from dateutil.rrule import rrule as dateutil_rrule, rrulestr
+                    from dateutil.parser import parse as dateutil_parse
+
+                    # 构建RRULE字符串
+                    rrule_str = f"DTSTART:{dtstart.strftime('%Y%m%dT%H%M%S')}\nRRULE:{rrule.to_ical().decode()}"
+
+                    # 解析RRULE
+                    rule = rrulestr(rrule_str, dtstart=dtstart.replace(tzinfo=None))
+
+                    # 生成重复事件，限制在时间范围内
+                    duration = dtend - dtstart
+                    for occurrence in rule:
+                        # 转换为本地时区
+                        occurrence_local = local_tz.localize(occurrence)
+                        occurrence_date = occurrence_local.date()
+
+                        # 只添加在时间范围内的事件
+                        if start_range <= occurrence_date <= end_range:
+                            events.append({
+                                "summary": str(summary),
+                                "start": occurrence_local,
+                                "end": occurrence_local + duration
+                            })
+
+                except ImportError:
+                    print("Warning: dateutil not available, skipping recurring events")
+                    # 如果没有dateutil，至少添加基础事件
+                    events.append({
+                        "summary": str(summary),
+                        "start": dtstart,
+                        "end": dtend
+                    })
+                except Exception as e:
+                    print(f"Warning: Error processing RRULE for {summary}: {e}")
+                    # 出错时添加基础事件
+                    events.append({
+                        "summary": str(summary),
+                        "start": dtstart,
+                        "end": dtend
+                    })
+
+    print(f"Successfully loaded {len(events)} events (including recurring)")
     return events
 
 def main():
     print("--Script Starts--")
+
+    # 立即测试时间获取
+    local_tz = pytz.timezone(LOCAL_TIMEZONE)
+    current_time = dt.datetime.now(local_tz)
+    print(f"Current system time: {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
 
     all_events = load_all_events_from_ics(ICS_FILENAME, LOCAL_TIMEZONE) # 数据结构为以字典为元素的链表
     if not all_events:
@@ -127,6 +191,13 @@ def main():
                 event_start = event['start']
                 event_end = event['end']
                 event_summary = event['summary']
+
+                # 调试：输出今天的所有事件信息
+                if event_start.date() == now.date():
+                    print(f"\n[DEBUG] 今天的事件: {event_summary}")
+                    print(f"[DEBUG] 开始时间: {event_start.strftime('%Y-%m-%d %H:%M')}")
+                    print(f"[DEBUG] 结束时间: {event_end.strftime('%Y-%m-%d %H:%M')}")
+                    print(f"[DEBUG] 当前时间: {now.strftime('%Y-%m-%d %H:%M')}")
 
                 if event_start.date() != now.date():
                     continue # continue会直接跳过这一个循环
